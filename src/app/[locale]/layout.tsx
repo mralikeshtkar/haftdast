@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
 import localFont from "next/font/local";
 import { notFound } from "next/navigation";
 import { I18nProvider } from "@/i18n/context";
@@ -15,8 +14,11 @@ const yekan = localFont({
   display: "swap",
 });
 
-const inter = Inter({
-  subsets: ["latin"],
+// Inter is self-hosted (latin subset, variable weight; OFL, see src/fonts/Inter-OFL.txt) so builds and
+// the offline PWA never depend on Google Fonts.
+const inter = localFont({
+  src: "../../fonts/Inter-Latin-VF.woff2",
+  weight: "100 900",
   variable: "--font-inter",
   display: "swap",
 });

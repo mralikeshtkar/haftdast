@@ -18,6 +18,9 @@ export function saveString(key: string, value: string) {
   }
 }
 
+/** Last online room this browser joined, so the home screen can offer a way back into it. */
+export const LAST_ROOM_KEY = "lastRoom";
+
 /** Stable anonymous id for this browser, used to reclaim a seat after a reconnect. */
 export function getPlayerId(): string {
   let id = loadString("playerId");

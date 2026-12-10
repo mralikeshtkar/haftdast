@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type CardId, type Suit, SUITS, sortHand } from "@/game/cards";
 import { AUTO_NEXT_HAND_SECONDS, type PlayerView, type TrickPlay, rulesFor, teamOf } from "@/game/engine";
 import { useI18n } from "@/i18n/context";
@@ -22,6 +22,10 @@ export interface TableProps {
   /** Label of the game-over button, shown to everyone (e.g. "Back to room" online). Defaults to "Play again". */
   restartLabel?: string;
   banner?: string | null;
+  /** Shown in the "Leave the game?" dialog; online games say how to come back. */
+  leaveHint?: string;
+  /** Extra controls shown in the top bar next to the Leave button (e.g. chat, share link). */
+  headerExtra?: ReactNode;
 }
 
 /** One fixed colour per seat, shared by everyone at the table: avatar ring + played-card border. */
@@ -92,7 +96,10 @@ export function Table(props: TableProps) {
     canAdvance,
     restartLabel,
     banner,
+    headerExtra,
+    leaveHint,
   } = props;
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const { t, f, n: num, dir } = useI18n();
   const n = view.config.players;
   const me = view.seat;
@@ -291,30 +298,62 @@ export function Table(props: TableProps) {
   return (
     <div className={`relative flex flex-col h-dvh w-full overflow-hidden ${isKot ? "shake" : ""}`} dir={dir}>
       {/* Top bar: scores and trump */}
-      <header className="flex items-center justify-between gap-2 px-3 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 text-sm">
-        <button className="btn btn-ghost !py-1.5 !px-3 text-xs" onClick={onLeave}>
-          {t.leave}
-        </button>
-        <div className="flex items-center gap-2 flex-wrap justify-center">
-          {view.scores.map((score, team) => (
-            <div key={team} className="panel px-3 py-1 flex items-center gap-2 !rounded-full">
-              <span className="text-sand">{teamLabel(team)}</span>
-              <span className="font-black text-gold-light text-base">{num(score)}</span>
-              <span className="text-xs text-sand/70">
-                {num(view.tricks[team])}/{num(rules.tricksToWin)}
-              </span>
-            </div>
-          ))}
+      <header className="relative z-30 flex items-center justify-between gap-1.5 px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 text-sm">
+        <div className="flex items-center gap-1">
+          <button
+            className="btn btn-ghost !py-1.5 !px-2.5 text-xs"
+            onClick={() => (view.phase === "gameEnd" ? onLeave() : setConfirmLeave(true))}
+          >
+            {t.leave}
+          </button>
+          {headerExtra}
         </div>
-        <div className="panel px-3 py-1 flex items-center gap-2 min-w-12 justify-center !rounded-full border-gold/70">
+        {/* Scoreboard: name (team colour on the side), tricks this hand on a mini card, game score on a gold tile. */}
+        <div className="panel !rounded-2xl px-2.5 py-1.5 grid grid-cols-[auto_auto_auto] items-center gap-x-2.5 gap-y-1">
+          <span />
+          <span className="text-[9px] leading-none text-sand/80 text-center capitalize">{t.tricks}</span>
+          <span className="text-[9px] leading-none text-sand/80 text-center">{t.score}</span>
+          {view.scores.map((score, team) => {
+            const won = view.tricks[team];
+            const mine = teamOf(me, n) === team;
+            return (
+              <Fragment key={team}>
+                <span
+                  className={`flex-none truncate max-w-[5rem] text-xs border-s-[3px] ps-1.5 leading-5 ${
+                    mine ? "text-parchment font-bold" : "text-sand"
+                  }`}
+                  style={{ borderColor: seatColor(team) }}
+                >
+                  {teamLabel(team)}
+                </span>
+                <span
+                  className={`justify-self-center w-[18px] h-6 rounded-[4px] grid place-items-center bg-parchment text-ink font-black text-[13px] leading-none -rotate-6 shadow-[0_1px_3px_rgb(0_0_0/0.4)] transition-opacity ${
+                    won > 0 ? "" : "opacity-35"
+                  }`}
+                  title={`${t.tricks}: ${num(won)}/${num(rules.tricksToWin)}`}
+                >
+                  {num(won)}
+                </span>
+                <span
+                  className="justify-self-center min-w-6 h-6 px-1 rounded-lg grid place-items-center text-ink font-black text-[15px] leading-none bg-gradient-to-b from-gold-light via-gold to-gold-dark"
+                  title={t.score}
+                >
+                  {num(score)}
+                </span>
+              </Fragment>
+            );
+          })}
+        </div>
+        <div className="panel px-2.5 py-1 flex items-center gap-1.5 min-w-12 justify-center !rounded-2xl border-gold/70">
           {view.trump ? (
             <>
-              <span className="text-gold-light font-bold text-sm whitespace-nowrap">
-                {f(t.trumpIs, { suit: t.suits[view.trump] })}
+              <span className="flex flex-col leading-tight text-center">
+                <span className="text-[10px] text-sand">{t.trump}</span>
+                <span className="text-gold-light font-bold text-sm whitespace-nowrap">{t.suits[view.trump]}</span>
               </span>
               <span
                 className={`suit text-2xl leading-none ${isRed(view.trump) ? "text-brick" : "text-parchment"}`}
-                title={t.suits[view.trump]}
+                title={f(t.trumpIs, { suit: t.suits[view.trump] })}
               >
                 {SUIT_SYMBOL[view.trump]}
               </span>
@@ -324,6 +363,30 @@ export function Table(props: TableProps) {
           )}
         </div>
       </header>
+      {confirmLeave && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-lapis-dark/70 p-4" onClick={() => setConfirmLeave(false)}>
+          <div
+            className="panel panel-ornate pop w-full max-w-xs px-6 py-5 text-center flex flex-col gap-3"
+            role="alertdialog"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-lg font-black text-gold-light">{t.leaveConfirm}</h2>
+            <p className="text-sm text-sand">{leaveHint ?? t.leaveConfirmLocal}</p>
+            <button className="btn btn-primary" autoFocus onClick={() => setConfirmLeave(false)}>
+              {t.stay}
+            </button>
+            <button
+              className="btn btn-ghost"
+              onClick={() => {
+                setConfirmLeave(false);
+                onLeave();
+              }}
+            >
+              {t.leave}
+            </button>
+          </div>
+        </div>
+      )}
       <Frieze className="opacity-50" />
 
       {banner && <div className="mx-auto mt-1 panel px-4 py-1.5 text-sm text-gold-light pop">{banner}</div>}

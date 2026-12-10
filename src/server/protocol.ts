@@ -22,6 +22,23 @@ export interface RoomInfo {
 
 export type RoomError = "roomNotFound" | "roomFull" | "gameStarted" | "notHost" | "illegal";
 
+export interface ChatMessage {
+  id: number;
+  seat: number;
+  name: string;
+  text: string;
+  /** Server time, ms since epoch. */
+  at: number;
+}
+
+export const CHAT_MAX_LENGTH = 200;
+export const CHAT_HISTORY = 60;
+
+/** Chat is offered in every online room (2, 3 and 4 players). */
+export function chatEnabled(config: GameConfig): boolean {
+  return [2, 3, 4].includes(config.players);
+}
+
 export interface ClientToServer {
   "room:create": (
     payload: { playerId: string; name: string; config: GameConfig },
@@ -33,6 +50,17 @@ export interface ClientToServer {
   ) => void;
   "room:start": (payload: { fillWithBots: boolean }) => void;
   "room:leave": () => void;
+  /** Does this room still exist, and does this player still have a seat in it? */
+  "room:check": (
+    payload: { playerId: string; code: string },
+    ack: (res: { exists: boolean; hasSeat: boolean; started: boolean }) => void,
+  ) => void;
+  "chat:send": (payload: { text: string }) => void;
+  /**
+   * Before the game starts: swap seats a and b (in 4-player rooms this picks the teams).
+   * The host may swap any two seats; other players may only move themselves to an empty seat.
+   */
+  "room:swapSeats": (payload: { a: number; b: number }) => void;
   "game:chooseTrump": (payload: { suit: Suit }) => void;
   "game:discard": (payload: { cards: CardId[] }) => void;
   "game:draw": (payload: { keep: boolean }) => void;
@@ -47,4 +75,7 @@ export interface ServerToClient {
   "room:update": (room: RoomInfo) => void;
   "game:state": (view: PlayerView) => void;
   "room:error": (error: RoomError) => void;
+  /** Full chat history, sent to a client when it joins or rejoins. */
+  "chat:history": (messages: ChatMessage[]) => void;
+  "chat:message": (message: ChatMessage) => void;
 }

@@ -26,6 +26,8 @@
   --color-brick: var(--brick);
   --color-parchment: var(--parchment);
   --color-sand: var(--sand);
+  /* Secondary text (empty seats, "(you)", hints). */
+  --color-muted: #9a9174;
   --color-ink: var(--ink);
   --font-sans: var(--app-font);
 }

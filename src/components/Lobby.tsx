@@ -7,7 +7,7 @@ import type { PlayerCount } from "@/game/engine";
 import { useI18n } from "@/i18n/context";
 import type { Locale } from "@/i18n/dictionaries";
 import { getSocket } from "@/lib/socket";
-import { getPlayerId } from "@/lib/storage";
+import { LAST_ROOM_KEY, getPlayerId, loadString, saveString } from "@/lib/storage";
 import { preloadCards } from "@/lib/preloadCards";
 import { useInstallable, useStoredString } from "@/lib/useStored";
 import { Frieze, Rosette, Star8, WingedDisc } from "./Ornament";
@@ -15,7 +15,7 @@ import { Frieze, Rosette, Star8, WingedDisc } from "./Ornament";
 type Mode = "bots" | "online";
 
 export function Lobby() {
-  const { t, locale, n: num } = useI18n();
+  const { t, f, locale, n: num } = useI18n();
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("bots");
   const [name, setName] = useStoredString("playerName");
@@ -25,6 +25,27 @@ export function Lobby() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const installable = useInstallable();
+  const [resumeCode, setResumeCode] = useState<string | null>(null);
+
+  // Offer a way back into the last online game if it is still running and we still have a seat.
+  useEffect(() => {
+    const last = loadString(LAST_ROOM_KEY);
+    if (!last) return;
+    const socket = getSocket();
+    let cancelled = false;
+    const check = () =>
+      socket.emit("room:check", { playerId: getPlayerId(), code: last }, (res) => {
+        if (cancelled) return;
+        if (res.exists && res.hasSeat) setResumeCode(last);
+        else if (!res.exists) saveString(LAST_ROOM_KEY, "");
+      });
+    if (socket.connected) check();
+    else socket.once("connect", check);
+    return () => {
+      cancelled = true;
+      socket.off("connect", check);
+    };
+  }, []);
 
   // Fetch all card artwork while the player is still in the lobby.
   useEffect(() => {
@@ -89,6 +110,15 @@ export function Lobby() {
 
       <section className="panel panel-ornate w-full max-w-md p-6 flex flex-col gap-4">
         <Frieze className="-mt-1 mb-1" />
+
+        {resumeCode && (
+          <button
+            className="btn btn-primary text-lg py-3"
+            onClick={() => router.push(`/${locale}/room/${resumeCode}`)}
+          >
+            {f(t.resumeGame, { code: resumeCode })}
+          </button>
+        )}
 
         <div className="grid grid-cols-2 gap-2">
           {(["bots", "online"] as Mode[]).map((m) => (

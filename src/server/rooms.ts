@@ -20,7 +20,16 @@ import {
   startHand,
   viewFor,
 } from "../game/engine";
-import type { ClientToServer, RoomError, RoomInfo, ServerToClient } from "./protocol";
+import {
+  CHAT_HISTORY,
+  CHAT_MAX_LENGTH,
+  chatEnabled,
+  type ChatMessage,
+  type ClientToServer,
+  type RoomError,
+  type RoomInfo,
+  type ServerToClient,
+} from "./protocol";
 
 type IO = Server<ClientToServer, ServerToClient>;
 type Sock = Socket<ClientToServer, ServerToClient>;
@@ -40,9 +49,12 @@ interface Room {
   state: GameState | null;
   botTimer: ReturnType<typeof setTimeout> | null;
   cleanupTimer: ReturnType<typeof setTimeout> | null;
+  chat: ChatMessage[];
+  chatSeq: number;
 }
 
-const ROOM_TTL_MS = 10 * 60 * 1000; // delete a room 10 minutes after its last human leaves
+const ROOM_TTL_MS = 30 * 60 * 1000; // delete a room 30 minutes after its last human leaves
+const CHAT_MIN_INTERVAL_MS = 400;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 
 export class RoomManager {
@@ -66,11 +78,14 @@ export class RoomManager {
         state: null,
         botTimer: null,
         cleanupTimer: null,
+        chat: [],
+        chatSeq: 0,
       };
       room.seats[0] = { playerId, name: clean(name), isBot: false, socketId: socket.id };
       this.rooms.set(room.code, room);
       this.bind(socket, room, playerId);
       ack({ ok: true, room: this.info(room, playerId) });
+      this.sendChatHistory(socket, room);
     });
 
     socket.on("room:join", ({ playerId, name, code }, ack) => {
@@ -78,8 +93,18 @@ export class RoomManager {
       if (!room) return ack({ ok: false, error: "roomNotFound" });
 
       let seat = room.seats.find((s) => s.playerId === playerId);
+      if (!seat && room.state) {
+        // Coming back from another device or browser: take over this player's disconnected
+        // seat if the name matches. The same browser is recognised by playerId above.
+        const wanted = clean(name).toLowerCase();
+        seat = room.seats.find(
+          (s) => !s.isBot && s.playerId && !s.socketId && (s.name ?? "").toLowerCase() === wanted,
+        );
+        if (!seat) return ack({ ok: false, error: "gameStarted" });
+        if (room.hostId === seat.playerId) room.hostId = playerId;
+        seat.playerId = playerId;
+      }
       if (!seat) {
-        if (room.state) return ack({ ok: false, error: "gameStarted" });
         seat = room.seats.find((s) => !s.playerId && !s.isBot);
         if (!seat) return ack({ ok: false, error: "roomFull" });
         seat.playerId = playerId;
@@ -89,8 +114,58 @@ export class RoomManager {
       seat.isBot = false;
       this.bind(socket, room, playerId);
       ack({ ok: true, room: this.info(room, playerId) });
+      this.sendChatHistory(socket, room);
       this.broadcastRoom(room);
       if (room.state) this.sendState(room);
+    });
+
+    socket.on("room:check", ({ playerId, code }, ack) => {
+      if (typeof ack !== "function") return;
+      const room = this.rooms.get(String(code ?? "").toUpperCase());
+      if (!room) return ack({ exists: false, hasSeat: false, started: false });
+      ack({
+        exists: true,
+        hasSeat: room.seats.some((s) => s.playerId === playerId),
+        started: room.state !== null,
+      });
+    });
+
+    socket.on("room:swapSeats", ({ a, b }) => {
+      const room = this.roomOf(socket);
+      const me = this.seatOf(socket, room);
+      if (!room || room.state || me === null) return;
+      const n = room.seats.length;
+      if (!Number.isInteger(a) || !Number.isInteger(b) || a === b || a < 0 || b < 0 || a >= n || b >= n) return;
+      const isHost = socket.data.playerId === room.hostId;
+      // Others may only move themselves into an empty seat.
+      if (!isHost && !((a === me && !room.seats[b].playerId) || (b === me && !room.seats[a].playerId))) {
+        return socket.emit("room:error", "notHost");
+      }
+      [room.seats[a], room.seats[b]] = [room.seats[b], room.seats[a]];
+      this.broadcastRoom(room);
+    });
+
+    socket.on("chat:send", ({ text }) => {
+      const room = this.roomOf(socket);
+      const seat = this.seatOf(socket, room);
+      if (!room || seat === null || !chatEnabled(room.config)) return;
+      const body = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, CHAT_MAX_LENGTH);
+      if (!body) return;
+      const now = Date.now();
+      if (now - ((socket.data.lastChatAt as number | undefined) ?? 0) < CHAT_MIN_INTERVAL_MS) return;
+      socket.data.lastChatAt = now;
+      const message: ChatMessage = {
+        id: ++room.chatSeq,
+        seat,
+        name: room.seats[seat].name ?? "Player",
+        text: body,
+        at: now,
+      };
+      room.chat.push(message);
+      if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
+      for (const s of room.seats) {
+        if (s.socketId) this.io.to(s.socketId).emit("chat:message", message);
+      }
     });
 
     socket.on("room:start", ({ fillWithBots }) => {
@@ -219,6 +294,10 @@ export class RoomManager {
       clearTimeout(room.cleanupTimer);
       room.cleanupTimer = null;
     }
+  }
+
+  private sendChatHistory(socket: Sock, room: Room) {
+    if (chatEnabled(room.config)) socket.emit("chat:history", room.chat);
   }
 
   private detach(socket: Sock, left: boolean) {
