@@ -823,83 +823,12 @@ body {
   }
 }
 
-/* Long-press "super" emote: the big one pops, then rises; tiny ones burst outwards and drift up. */
-.floater-big {
-  animation-name: float-big;
-  animation-timing-function: cubic-bezier(0.25, 0.7, 0.4, 1);
-  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.45));
-}
-@keyframes float-big {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.3);
-  }
-  12% {
-    opacity: 1;
-    transform: translate(-50%, calc(-50% + var(--rise) * 0.1)) scale(1.25);
-  }
-  22% {
-    transform: translate(-50%, calc(-50% + var(--rise) * 0.16)) scale(1);
-  }
-  60% {
-    opacity: 1;
-    transform: translate(calc(-50% + var(--drift)), calc(-50% + var(--rise) * 0.6)) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, calc(-50% + var(--rise))) scale(0.95);
-  }
-}
-.floater-spark {
-  animation-name: float-spark;
-  animation-timing-function: cubic-bezier(0.2, 0.7, 0.4, 1);
-}
-@keyframes float-spark {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.3);
-  }
-  18% {
-    opacity: 1;
-    transform: translate(calc(-50% + var(--bx)), calc(-50% + var(--by))) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--bx) * 1.25), calc(-50% + var(--by) + var(--rise))) scale(0.8);
-  }
-}
-/* The 😂 button while being held: grows and a gold ring fills around it. */
-.emote-charge {
-  position: relative;
-}
-.emote-charge::after {
-  content: "";
-  position: absolute;
-  inset: -3px;
-  border-radius: 999px;
-  background: conic-gradient(var(--color-gold-light) var(--charge, 0%), transparent 0);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
-  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
-  pointer-events: none;
-}
+/* The 😂 button while being held for a big laugh: grows a little. */
 .emote-charge.charging {
   animation: emote-grow 0.5s ease-out forwards;
 }
-.emote-charge.charging::after {
-  animation: emote-ring 0.5s linear forwards;
-}
-@property --charge {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-@keyframes emote-ring {
-  to {
-    --charge: 100%;
-  }
-}
 @keyframes emote-grow {
   to {
-    transform: scale(1.15);
+    transform: scale(1.18);
   }
 }

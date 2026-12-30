@@ -11,11 +11,7 @@ interface Floater {
   emoji: string;
   x: number;
   y: number;
-  /** "float": rise with a sway; "big": pop then rise; "spark": burst outwards then rise. */
-  kind: "float" | "big" | "spark";
-  /** Burst offset for sparks (px). */
-  bx?: number;
-  by?: number;
+  kind: "float";
   /** Sideways sway (px), rise height (px), size (px), duration (ms), start delay (ms). */
   drift: number;
   rise: number;
@@ -53,40 +49,34 @@ export function floatEmoji(emoji: string, from: Element | DOMRect | null, count 
 }
 
 /**
- * Long-press "super" emote: one big emoji pops out and rises, with a burst of tiny ones around it.
+ * Long-press "big laugh": one large emoji with a cluster of small ones around it, all rising
+ * straight up with the same soft sway as a single tap, the small ones a moment apart.
  */
 export function floatBigEmoji(emoji: string, from: Element | DOMRect | null) {
   if (!from || typeof window === "undefined") return;
   const rect = from instanceof Element ? from.getBoundingClientRect() : from;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  // Keep the whole burst on screen when the button sits at an edge.
+  // Keep the whole cluster on screen when the button sits at an edge.
   const x = Math.min(Math.max(rect.left + rect.width / 2, 80), window.innerWidth - 80);
   const y = rect.top + rect.height * 0.3;
-  const room = Math.max(110, y - 40);
-  const rise = Math.min(260, room);
-  const big: Floater = { id: nextId++, kind: "big", emoji, x, y, drift: 6, rise, size: 72, duration: 2300, delay: 0 };
-  const sparks: Floater[] = reduced
+  const rise = Math.min(280, Math.max(110, y - 40));
+  const sway = () => (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 5);
+  const big: Floater = { id: nextId++, kind: "float", emoji, x, y, drift: sway(), rise, size: 64, duration: 2200, delay: 0 };
+  const small: Floater[] = reduced
     ? []
-    : Array.from({ length: 16 }, (_, i) => {
-        // Spread evenly around a circle, a little uneven so it doesn't look stamped.
-        const angle = (i / 16) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
-        const dist = 45 + Math.random() * 40;
-        return {
-          id: nextId++,
-          kind: "spark" as const,
-          emoji,
-          x,
-          y,
-          bx: Math.cos(angle) * dist,
-          by: Math.sin(angle) * dist * 0.8,
-          drift: 0,
-          rise: rise * (0.55 + Math.random() * 0.4),
-          size: 15 + Math.random() * 7,
-          duration: 1800 + Math.random() * 600,
-          delay: 60 + Math.random() * 120,
-        };
-      });
-  listeners.forEach((l) => l([big, ...sparks]));
+    : Array.from({ length: 14 }, () => ({
+        id: nextId++,
+        kind: "float" as const,
+        emoji,
+        x: x + (Math.random() - 0.5) * 120,
+        y: y + (Math.random() - 0.5) * 40,
+        drift: sway(),
+        rise: rise * (0.6 + Math.random() * 0.4),
+        size: 15 + Math.random() * 7,
+        duration: 1700 + Math.random() * 500,
+        delay: Math.random() * 450,
+      }));
+  listeners.forEach((l) => l([big, ...small]));
 }
 
 export function Floaters() {
@@ -109,15 +99,13 @@ export function Floaters() {
       {items.map((m) => (
         <span
           key={m.id}
-          className={m.kind === "big" ? "floater floater-big" : m.kind === "spark" ? "floater floater-spark" : "floater"}
+          className="floater"
           style={
             {
               left: m.x,
               top: m.y,
               fontSize: m.size,
               "--drift": `${m.drift}px`,
-              "--bx": `${m.bx ?? 0}px`,
-              "--by": `${m.by ?? 0}px`,
               "--rise": `${-m.rise}px`,
               animationDuration: `${m.duration}ms`,
               animationDelay: `${m.delay}ms`,
