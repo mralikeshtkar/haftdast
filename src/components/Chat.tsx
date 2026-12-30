@@ -33,7 +33,7 @@ interface ChatProps {
    * Bar only: the 😂 next to the bar floats up (and tells the table) instead of posting a chat
    * message. Without it, the 😂 sends a message.
    */
-  onEmote?: (emoji: string, from: Element) => void;
+  onEmote?: (emoji: string, from: Element, big?: boolean) => void;
   /** "bar": a full-width message box (Plato-style), "button": a small icon button. */
   variant?: "bar" | "button";
   /** Pop new messages as a toast at the top (off when the table shows speech bubbles instead). */
@@ -94,6 +94,8 @@ export interface OutgoingMessage {
 
 /** One-tap reaction next to the send button. */
 const LAUGH = "😂";
+/** How long to hold the table 😂 for a big laugh. */
+const HOLD_MS = 500;
 
 /** One to three emoji and nothing else: shown large, without a bubble. */
 export function isEmojiOnly(text: string): boolean {
@@ -137,6 +139,15 @@ export function Chat({
   /** Message whose reaction picker is open, with where it sits on screen. */
   const [picker, setPicker] = useState<{ id: number; top: number; mine: boolean } | null>(null);
   const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  /** Holding the table 😂: charging towards a big laugh (fires after HOLD_MS). */
+  const [charging, setCharging] = useState(false);
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout>; fired: boolean } | null>(null);
+  /** Finger left the button or the system took the touch: no laugh, ring off. */
+  const cancelHold = () => {
+    if (hold.current) clearTimeout(hold.current.timer);
+    hold.current = null;
+    setCharging(false);
+  };
   /** When we last told the room we're typing (0 = we're not). */
   const typingSince = useRef(0);
   const viewport = useVisibleViewport(open);
@@ -307,10 +318,42 @@ export function Chat({
           </button>
           <button
             type="button"
-            className="icon-btn !w-[50px] !h-[50px] text-[26px] leading-none disabled:opacity-40"
+            className={`icon-btn emote-charge !w-[50px] !h-[50px] text-[26px] leading-none select-none [-webkit-touch-callout:none] touch-none disabled:opacity-40 ${
+              charging ? "charging" : ""
+            }`}
             aria-label={LAUGH}
             disabled={disabled}
-            onClick={(e) => (onEmote ? onEmote(LAUGH, e.currentTarget) : onSend(LAUGH))}
+            // Tap: one small 😂. Hold: the ring fills, then one big 😂 bursts out with tiny ones.
+            onPointerDown={(e) => {
+              if (!onEmote) return;
+              const el = e.currentTarget;
+              setCharging(true);
+              hold.current = {
+                fired: false,
+                timer: setTimeout(() => {
+                  if (hold.current) hold.current.fired = true;
+                  setCharging(false);
+                  navigator.vibrate?.(25);
+                  onEmote(LAUGH, el, true);
+                }, HOLD_MS),
+              };
+            }}
+            onPointerUp={(e) => {
+              const h = hold.current;
+              hold.current = null;
+              setCharging(false);
+              if (!h) return;
+              clearTimeout(h.timer);
+              if (!h.fired) onEmote?.(LAUGH, e.currentTarget);
+            }}
+            onPointerLeave={cancelHold}
+            onPointerCancel={cancelHold}
+            onContextMenu={(e) => e.preventDefault()}
+            onClick={(e) => {
+              // Pointer taps are handled above; this is for the keyboard (and bars without onEmote).
+              if (!onEmote) onSend(LAUGH);
+              else if (e.detail === 0) onEmote(LAUGH, e.currentTarget);
+            }}
           >
             {LAUGH}
           </button>

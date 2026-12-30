@@ -9,7 +9,7 @@ import { LAST_ROOM_KEY, getPlayerId, saveString } from "@/lib/storage";
 import { useStoredString } from "@/lib/useStored";
 import { type ChatMessage, type RoomError, type RoomInfo, chatEnabled } from "@/server/protocol";
 import { Chat, type OutgoingMessage } from "./Chat";
-import { Floaters, floatEmoji } from "./Floaters";
+import { Floaters, floatBigEmoji, floatEmoji } from "./Floaters";
 import { LinkIcon } from "./Icons";
 import { Table } from "./Table";
 
@@ -133,9 +133,10 @@ export function OnlineGame({ code }: { code: string }) {
     };
     const onTyping = ({ seat, typing }: { seat: number; typing: boolean }) => setTyping(seat, typing);
     // Someone tapped an emote: it rises from their avatar (or the top of the table if it's hidden).
-    const onEmote = ({ seat, emoji }: { seat: number; emoji: string }) => {
-      const avatar = document.querySelector(`[data-seat-avatar="${seat}"]`);
-      floatEmoji(emoji, avatar ?? new DOMRect(window.innerWidth / 2 - 20, 90, 40, 40));
+    const onEmote = ({ seat, emoji, big }: { seat: number; emoji: string; big?: boolean }) => {
+      const from = document.querySelector(`[data-seat-avatar="${seat}"]`) ?? new DOMRect(window.innerWidth / 2 - 20, 90, 40, 40);
+      if (big) floatBigEmoji(emoji, from);
+      else floatEmoji(emoji, from);
     };
     const onReactions = ({ id, reactions }: { id: number; reactions: Record<string, number[]> }) =>
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, reactions } : m)));
@@ -328,9 +329,10 @@ export function OnlineGame({ code }: { code: string }) {
                 {...chatProps}
                 variant="bar"
                 toast={false}
-                onEmote={(emoji, from) => {
-                  floatEmoji(emoji, from);
-                  getSocket().emit("table:emote", { emoji });
+                onEmote={(emoji, from, big) => {
+                  if (big) floatBigEmoji(emoji, from);
+                  else floatEmoji(emoji, from);
+                  getSocket().emit("table:emote", big ? { emoji, big: true } : { emoji });
                 }}
               />
             </>

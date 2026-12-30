@@ -76,7 +76,7 @@ export interface ClientToServer {
   /** The player started or stopped typing in the chat. */
   "chat:typing": (payload: { typing: boolean }) => void;
   /** A quick tap-reaction at the table (Instagram-live style): floats up, not a chat message. */
-  "table:emote": (payload: { emoji: string }) => void;
+  "table:emote": (payload: { emoji: string; big?: boolean }) => void;
   /** React to a message; the same emoji again removes it, another emoji replaces it. */
   "chat:react": (payload: { id: number; emoji: string }) => void;
   /**
@@ -102,6 +102,6 @@ export interface ServerToClient {
   "chat:history": (messages: ChatMessage[]) => void;
   "chat:message": (message: ChatMessage) => void;
   "chat:typing": (payload: { seat: number; typing: boolean }) => void;
-  "table:emote": (payload: { seat: number; emoji: string }) => void;
+  "table:emote": (payload: { seat: number; emoji: string; big?: boolean }) => void;
   "chat:reactions": (payload: { id: number; reactions: Record<string, number[]> }) => void;
 }

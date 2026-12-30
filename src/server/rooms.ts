@@ -59,6 +59,8 @@ const ROOM_TTL_MS = 30 * 60 * 1000; // delete a room 30 minutes after its last h
 const CHAT_BURST = 5;
 /** Table emotes: at most this many per second per player reach the others (taps beyond are dropped). */
 const EMOTES_PER_SECOND = 6;
+/** A "big" emote (long press) at most this often per player. */
+const BIG_EMOTE_GAP_MS = 1500;
 const CHAT_WINDOW_MS = 3000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 
@@ -159,18 +161,24 @@ export class RoomManager {
       }
     });
 
-    socket.on("table:emote", ({ emoji }) => {
+    socket.on("table:emote", ({ emoji, big }) => {
       const room = this.roomOf(socket);
       const seat = this.seatOf(socket, room);
       if (!room || seat === null || !chatEnabled(room.config)) return;
       if (!(TABLE_EMOTES as readonly string[]).includes(emoji)) return;
       const now = Date.now();
-      const recent = ((socket.data.emoteTimes as number[] | undefined) ?? []).filter((at) => now - at < 1000);
-      if (recent.length >= EMOTES_PER_SECOND) return;
-      recent.push(now);
-      socket.data.emoteTimes = recent;
+      if (big) {
+        if (now - ((socket.data.lastBigEmote as number | undefined) ?? 0) < BIG_EMOTE_GAP_MS) return;
+        socket.data.lastBigEmote = now;
+      } else {
+        const recent = ((socket.data.emoteTimes as number[] | undefined) ?? []).filter((at) => now - at < 1000);
+        if (recent.length >= EMOTES_PER_SECOND) return;
+        recent.push(now);
+        socket.data.emoteTimes = recent;
+      }
       for (const s of room.seats) {
-        if (s.socketId && s.socketId !== socket.id) this.io.to(s.socketId).emit("table:emote", { seat, emoji });
+        if (s.socketId && s.socketId !== socket.id)
+          this.io.to(s.socketId).emit("table:emote", { seat, emoji, ...(big ? { big: true } : {}) });
       }
     });
 
