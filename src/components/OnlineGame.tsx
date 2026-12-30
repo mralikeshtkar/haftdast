@@ -135,7 +135,7 @@ export function OnlineGame({ code }: { code: string }) {
     // Someone tapped an emote: it rises from their avatar (or the top of the table if it's hidden).
     const onEmote = ({ seat, emoji }: { seat: number; emoji: string }) => {
       const avatar = document.querySelector(`[data-seat-avatar="${seat}"]`);
-      floatEmoji(emoji, avatar ?? new DOMRect(window.innerWidth / 2 - 20, 90, 40, 40), 2);
+      floatEmoji(emoji, avatar ?? new DOMRect(window.innerWidth / 2 - 20, 90, 40, 40));
     };
     const onReactions = ({ id, reactions }: { id: number; reactions: Record<string, number[]> }) =>
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, reactions } : m)));
@@ -329,7 +329,7 @@ export function OnlineGame({ code }: { code: string }) {
                 variant="bar"
                 toast={false}
                 onEmote={(emoji, from) => {
-                  floatEmoji(emoji, from, 3);
+                  floatEmoji(emoji, from);
                   getSocket().emit("table:emote", { emoji });
                 }}
               />

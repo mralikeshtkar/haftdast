@@ -787,7 +787,7 @@ body {
   transform: scale(0.9);
 }
 
-/* Floating emoji (tap 😂 at the table): rise, sway side to side, grow a little, fade. */
+/* Floating emoji (tap 😂 at the table): rises straight up with a soft sway, then fades. */
 .floater {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -795,27 +795,30 @@ body {
   line-height: 1;
   will-change: transform, opacity;
   animation-name: float-up;
-  animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1);
+  animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
 @keyframes float-up {
   0% {
     opacity: 0;
-    transform: translate(-50%, -50%) scale(0.4);
+    transform: translate(-50%, -50%) scale(0.6);
   }
-  12% {
+  10% {
     opacity: 1;
-    transform: translate(calc(-50% + var(--drift) * -0.3), calc(-50% + var(--rise) * 0.12)) scale(1.1);
+    transform: translate(-50%, calc(-50% + var(--rise) * 0.08)) scale(1);
   }
-  45% {
-    transform: translate(calc(-50% + var(--drift)), calc(-50% + var(--rise) * 0.5)) scale(1);
+  30% {
+    transform: translate(calc(-50% + var(--drift)), calc(-50% + var(--rise) * 0.3));
   }
-  75% {
-    opacity: 0.9;
-    transform: translate(calc(-50% + var(--drift) * -0.4), calc(-50% + var(--rise) * 0.8)) scale(1);
+  55% {
+    transform: translate(-50%, calc(-50% + var(--rise) * 0.55));
+  }
+  80% {
+    opacity: 0.85;
+    transform: translate(calc(-50% - var(--drift)), calc(-50% + var(--rise) * 0.8));
   }
   100% {
     opacity: 0;
-    transform: translate(calc(-50% + var(--drift) * 0.3), calc(-50% + var(--rise))) scale(0.9);
+    transform: translate(-50%, calc(-50% + var(--rise)));
   }
 }

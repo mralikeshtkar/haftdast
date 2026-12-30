@@ -23,8 +23,8 @@ type Listener = (items: Floater[]) => void;
 const listeners = new Set<Listener>();
 let nextId = 1;
 
-/** Launch `count` copies of `emoji` from the top centre of `from` (an element or a rect). */
-export function floatEmoji(emoji: string, from: Element | DOMRect | null, count = 3) {
+/** Launch `count` copies of `emoji` (one per tap) from the top centre of `from` (an element or a rect). */
+export function floatEmoji(emoji: string, from: Element | DOMRect | null, count = 1) {
   if (!from || typeof window === "undefined") return;
   const rect = from instanceof Element ? from.getBoundingClientRect() : from;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -34,12 +34,13 @@ export function floatEmoji(emoji: string, from: Element | DOMRect | null, count 
   const items: Floater[] = Array.from({ length: reduced ? 1 : count }, (_, i) => ({
     id: nextId++,
     emoji,
-    x: rect.left + rect.width / 2 + (Math.random() - 0.5) * rect.width * 0.4,
+    // Straight up from the middle of the button; only a gentle sway of a few pixels.
+    x: rect.left + rect.width / 2,
     y,
-    drift: (Math.random() - 0.5) * 70,
+    drift: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 5),
     rise: Math.min(170 + Math.random() * 110, room * (0.75 + Math.random() * 0.25)),
-    size: 22 + Math.random() * 14,
-    duration: 1500 + Math.random() * 700,
+    size: 26 + Math.random() * 6,
+    duration: 1700 + Math.random() * 300,
     delay: i * 90,
   }));
   listeners.forEach((l) => l(items));
