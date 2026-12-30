@@ -697,3 +697,125 @@ body {
     opacity: 0.9;
   }
 }
+
+/* Chat speech bubble under an opponent's avatar: a small tail pointing up at the avatar. */
+.speech::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  left: calc(50% - 6px);
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.speech-left::before {
+  left: 14px;
+}
+.speech-right::before {
+  left: auto;
+  right: 14px;
+}
+
+/* "Typing…" dots: three dots that rise in turn. */
+.typing-dots {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.typing-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: 0.4;
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+.typing-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing-dots i {
+    animation: none;
+  }
+}
+
+/* Glass surfaces shared by the chat and the table's top bar. */
+.glass {
+  background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.15);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+/* Round glass icon button (leave, share link, close chat, …). */
+.icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 999px;
+  color: var(--color-gold-light);
+  background: rgb(255 255 255 / 0.07);
+  border: 1px solid rgb(255 255 255 / 0.15);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  transition:
+    transform 0.15s,
+    background-color 0.15s;
+}
+.icon-btn:hover {
+  background: rgb(255 255 255 / 0.12);
+}
+.icon-btn:active {
+  transform: scale(0.9);
+}
+
+/* Floating emoji (tap 😂 at the table): rise, sway side to side, grow a little, fade. */
+.floater {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  line-height: 1;
+  will-change: transform, opacity;
+  animation-name: float-up;
+  animation-timing-function: cubic-bezier(0.2, 0.6, 0.35, 1);
+  animation-fill-mode: forwards;
+}
+@keyframes float-up {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4);
+  }
+  12% {
+    opacity: 1;
+    transform: translate(calc(-50% + var(--drift) * -0.3), calc(-50% + var(--rise) * 0.12)) scale(1.1);
+  }
+  45% {
+    transform: translate(calc(-50% + var(--drift)), calc(-50% + var(--rise) * 0.5)) scale(1);
+  }
+  75% {
+    opacity: 0.9;
+    transform: translate(calc(-50% + var(--drift) * -0.4), calc(-50% + var(--rise) * 0.8)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--drift) * 0.3), calc(-50% + var(--rise))) scale(0.9);
+  }
+}

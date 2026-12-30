@@ -22,6 +22,8 @@ import {
 } from "../game/engine";
 import {
   CHAT_HISTORY,
+  CHAT_REACTIONS,
+  TABLE_EMOTES,
   CHAT_MAX_LENGTH,
   chatEnabled,
   type ChatMessage,
@@ -54,7 +56,10 @@ interface Room {
 }
 
 const ROOM_TTL_MS = 30 * 60 * 1000; // delete a room 30 minutes after its last human leaves
-const CHAT_MIN_INTERVAL_MS = 400;
+const CHAT_BURST = 5;
+/** Table emotes: at most this many per second per player reach the others (taps beyond are dropped). */
+const EMOTES_PER_SECOND = 6;
+const CHAT_WINDOW_MS = 3000;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O/1/I
 
 export class RoomManager {
@@ -145,27 +150,83 @@ export class RoomManager {
       this.broadcastRoom(room);
     });
 
-    socket.on("chat:send", ({ text }) => {
+    socket.on("chat:typing", ({ typing }) => {
       const room = this.roomOf(socket);
       const seat = this.seatOf(socket, room);
       if (!room || seat === null || !chatEnabled(room.config)) return;
-      const body = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, CHAT_MAX_LENGTH);
-      if (!body) return;
+      for (const s of room.seats) {
+        if (s.socketId && s.socketId !== socket.id) this.io.to(s.socketId).emit("chat:typing", { seat, typing: !!typing });
+      }
+    });
+
+    socket.on("table:emote", ({ emoji }) => {
+      const room = this.roomOf(socket);
+      const seat = this.seatOf(socket, room);
+      if (!room || seat === null || !chatEnabled(room.config)) return;
+      if (!(TABLE_EMOTES as readonly string[]).includes(emoji)) return;
       const now = Date.now();
-      if (now - ((socket.data.lastChatAt as number | undefined) ?? 0) < CHAT_MIN_INTERVAL_MS) return;
-      socket.data.lastChatAt = now;
+      const recent = ((socket.data.emoteTimes as number[] | undefined) ?? []).filter((at) => now - at < 1000);
+      if (recent.length >= EMOTES_PER_SECOND) return;
+      recent.push(now);
+      socket.data.emoteTimes = recent;
+      for (const s of room.seats) {
+        if (s.socketId && s.socketId !== socket.id) this.io.to(s.socketId).emit("table:emote", { seat, emoji });
+      }
+    });
+
+    socket.on("chat:react", ({ id, emoji }) => {
+      const room = this.roomOf(socket);
+      const seat = this.seatOf(socket, room);
+      if (!room || seat === null || !chatEnabled(room.config)) return;
+      if (!(CHAT_REACTIONS as readonly string[]).includes(emoji)) return;
+      const message = room.chat.find((m) => m.id === id);
+      if (!message) return;
+      const reactions = message.reactions ?? {};
+      const had = reactions[emoji]?.includes(seat) ?? false;
+      // One reaction per player per message: clear this seat everywhere, then add unless it was a toggle-off.
+      for (const key of Object.keys(reactions)) {
+        reactions[key] = reactions[key].filter((s) => s !== seat);
+        if (reactions[key].length === 0) delete reactions[key];
+      }
+      if (!had) reactions[emoji] = [...(reactions[emoji] ?? []), seat];
+      message.reactions = reactions;
+      for (const s of room.seats) {
+        if (s.socketId) this.io.to(s.socketId).emit("chat:reactions", { id, reactions });
+      }
+    });
+
+    socket.on("chat:send", ({ text, clientId }, ack) => {
+      const reply = typeof ack === "function" ? ack : () => {};
+      const room = this.roomOf(socket);
+      const seat = this.seatOf(socket, room);
+      if (!room || seat === null || !chatEnabled(room.config)) return reply({ ok: false, error: "notInRoom" });
+      const body = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, CHAT_MAX_LENGTH);
+      if (!body) return reply({ ok: false, error: "empty" });
+      const cid = typeof clientId === "string" ? clientId.slice(0, 40) : undefined;
+      // A retry of a message that already got through (its ack was lost on a bad connection).
+      const dup = cid ? room.chat.find((m) => m.seat === seat && m.clientId === cid) : undefined;
+      if (dup) return reply({ ok: true, id: dup.id });
+      // Flood guard: at most CHAT_BURST messages per CHAT_WINDOW_MS, so a quick reaction right
+      // after a message still goes through.
+      const now = Date.now();
+      const recent = ((socket.data.chatTimes as number[] | undefined) ?? []).filter((at) => now - at < CHAT_WINDOW_MS);
+      if (recent.length >= CHAT_BURST) return reply({ ok: false, error: "limit" });
+      recent.push(now);
+      socket.data.chatTimes = recent;
       const message: ChatMessage = {
         id: ++room.chatSeq,
         seat,
         name: room.seats[seat].name ?? "Player",
         text: body,
         at: now,
+        ...(cid ? { clientId: cid } : {}),
       };
       room.chat.push(message);
       if (room.chat.length > CHAT_HISTORY) room.chat.splice(0, room.chat.length - CHAT_HISTORY);
       for (const s of room.seats) {
         if (s.socketId) this.io.to(s.socketId).emit("chat:message", message);
       }
+      reply({ ok: true, id: message.id });
     });
 
     socket.on("room:start", ({ fillWithBots }) => {

@@ -45,3 +45,41 @@ export function CardIcon({ size = 14, className }: IconProps) {
     </svg>
   );
 }
+
+/** Send arrow pointing left (the reading direction of right-to-left text); flip it for left-to-right. */
+export function SendIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className} strokeWidth={2.6}>
+      <path d="M5 12h13M12 5l-7 7 7 7" />
+    </svg>
+  );
+}
+
+/** Chevron pointing down: "close this sheet". */
+export function ChevronDownIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className} strokeWidth={2.4}>
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  );
+}
+
+/** Clock face: "waiting to be sent". */
+export function ClockIcon({ size = 14, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className} strokeWidth={2.2}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </svg>
+  );
+}
+
+/** Door with an arrow leaving it (points left: the exit side in right-to-left; flip for LTR). */
+export function ExitIcon({ size = 20, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className} strokeWidth={2}>
+      <path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4" />
+      <path d="M10 8l-4 4 4 4M6 12h10" />
+    </svg>
+  );
+}

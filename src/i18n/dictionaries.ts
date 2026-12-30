@@ -120,7 +120,17 @@ const fa = {
   leaveConfirmLocal: "بازی فعلی از دست می‌رود.",
   leaveConfirmOnline: "بازی ادامه پیدا می‌کند و با لینک بازی یا از صفحه‌ی اول می‌توانی برگردی.",
   stay: "ادامه‌ی بازی",
-  quickChat: ["سلام 👋", "دمت گرم!", "ای بابا!", "عجله کن ⏳", "ببخشید 🙏", "بازی خوبی بود 🤝"],
+  peopleCount: "{n} نفر",
+  sent: "فرستاده شد",
+  typing: "در حال نوشتن",
+  typingOne: "{name} داره می‌نویسه…",
+  typingMany: "{names} دارن می‌نویسن…",
+  newMessages: "پیام‌های جدید",
+  react: "واکنش",
+  sending: "در انتظار ارسال",
+  sendFailedRetry: "ارسال نشد · دوباره",
+  offlineQueued: "اتصال قطع است؛ پیام‌هایت بعد از وصل شدن فرستاده می‌شوند.",
+  closeChat: "بستن چت",
 };
 
 const en: typeof fa = {
@@ -233,7 +243,17 @@ const en: typeof fa = {
   leaveConfirmLocal: "This game will be lost.",
   leaveConfirmOnline: "The game goes on, and you can come back with the game link or from the home screen.",
   stay: "Keep playing",
-  quickChat: ["Hi 👋", "Nice one!", "Oh no!", "Hurry up ⏳", "Sorry 🙏", "Good game 🤝"],
+  peopleCount: "{n} players",
+  sent: "Sent",
+  typing: "Typing",
+  typingOne: "{name} is typing…",
+  typingMany: "{names} are typing…",
+  newMessages: "New messages",
+  react: "React",
+  sending: "Waiting to send",
+  sendFailedRetry: "Not sent · retry",
+  offlineQueued: "You're offline; your messages will be sent when you reconnect.",
+  closeChat: "Close chat",
 };
 
 export type Dictionary = typeof fa;

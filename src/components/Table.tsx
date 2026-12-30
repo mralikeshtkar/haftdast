@@ -1,12 +1,15 @@
 "use client";
 
+import { isEmojiOnly } from "./Chat";
 import { Fragment, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type CardId, type Suit, SUITS, sortHand } from "@/game/cards";
 import { AUTO_NEXT_HAND_SECONDS, type PlayerView, type TrickPlay, rulesFor, teamOf } from "@/game/engine";
 import { useI18n } from "@/i18n/context";
 import { Card, SUIT_SYMBOL, isRed } from "./Card";
+import { ExitIcon } from "./Icons";
 import { Frieze, Rosette, Star8 } from "./Ornament";
 import { preloadCards } from "@/lib/preloadCards";
+import { seatColor } from "@/lib/seatColors";
 
 export interface TableProps {
   view: PlayerView;
@@ -26,11 +29,14 @@ export interface TableProps {
   leaveHint?: string;
   /** Extra controls shown in the top bar next to the Leave button (e.g. chat, share link). */
   headerExtra?: ReactNode;
+  /** Shown under the hand, full width (the chat bar in online games). */
+  footerExtra?: ReactNode;
+  /** Speech bubbles next to a seat's avatar (latest chat message per seat). */
+  bubbles?: Record<number, string>;
+  /** Seats typing in the chat: shown as a "…" bubble when they have no message bubble up. */
+  typing?: number[];
 }
 
-/** One fixed colour per seat, shared by everyone at the table: avatar ring + played-card border. */
-const SEAT_COLORS = ["#e3b341", "#2bb3a3", "#b48cff", "#ff8a65"];
-const seatColor = (seat: number) => SEAT_COLORS[seat % SEAT_COLORS.length];
 
 /** Position of each opponent relative to the viewer, as CSS classes. */
 function seatPosition(rel: number, n: number): string {
@@ -97,6 +103,9 @@ export function Table(props: TableProps) {
     restartLabel,
     banner,
     headerExtra,
+    footerExtra,
+    bubbles,
+    typing,
     leaveHint,
   } = props;
   const [confirmLeave, setConfirmLeave] = useState(false);
@@ -301,15 +310,18 @@ export function Table(props: TableProps) {
       <header className="relative z-30 flex items-center justify-between gap-1.5 px-2.5 pt-[max(0.5rem,env(safe-area-inset-top))] pb-1 text-sm">
         <div className="flex items-center gap-1">
           <button
-            className="btn btn-ghost !py-1.5 !px-2.5 text-xs"
+            type="button"
+            className="icon-btn"
+            aria-label={t.leave}
+            title={t.leave}
             onClick={() => (view.phase === "gameEnd" ? onLeave() : setConfirmLeave(true))}
           >
-            {t.leave}
+            <ExitIcon size={20} className={dir === "rtl" ? "" : "-scale-x-100"} />
           </button>
           {headerExtra}
         </div>
         {/* Scoreboard: name (team colour on the side), tricks this hand on a mini card, game score on a gold tile. */}
-        <div className="panel !rounded-2xl px-2.5 py-1.5 grid grid-cols-[auto_auto_auto] items-center gap-x-2.5 gap-y-1">
+        <div className="glass rounded-[22px] px-3 py-1.5 grid grid-cols-[auto_auto_auto] items-center gap-x-2.5 gap-y-1">
           <span />
           <span className="text-[9px] leading-none text-sand/80 text-center capitalize">{t.tricks}</span>
           <span className="text-[9px] leading-none text-sand/80 text-center">{t.score}</span>
@@ -344,7 +356,7 @@ export function Table(props: TableProps) {
             );
           })}
         </div>
-        <div className="panel px-2.5 py-1 flex items-center gap-1.5 min-w-12 justify-center !rounded-2xl border-gold/70">
+        <div className="glass h-12 rounded-full ps-3.5 pe-3 flex items-center gap-1.5 min-w-12 justify-center">
           {view.trump ? (
             <>
               <span className="flex flex-col leading-tight text-center">
@@ -408,6 +420,8 @@ export function Table(props: TableProps) {
             className={seatPosition(i + 1, n)}
             name={nameOf(seat)}
             from={dealFrom(i + 1, n)}
+            bubble={bubbles?.[seat]}
+            typing={typing?.includes(seat)}
           />
         ))}
 
@@ -597,6 +611,7 @@ export function Table(props: TableProps) {
             ))}
           </div>
         </div>
+        {footerExtra && <div className="relative z-30 px-3 pt-2">{footerExtra}</div>}
       </footer>
 
       {/* Overlays */}
@@ -939,7 +954,21 @@ function Overlay({ children, backdrop }: { children: React.ReactNode; backdrop?:
   );
 }
 
-function SeatBadge({ seat, view, name }: { seat: number; view: PlayerView; name: string }) {
+function SeatBadge({
+  seat,
+  view,
+  name,
+  bubble,
+  typing,
+  bubbleAlign = "center",
+}: {
+  seat: number;
+  view: PlayerView;
+  name: string;
+  bubble?: string;
+  typing?: boolean;
+  bubbleAlign?: "left" | "right" | "center";
+}) {
   const { t, n: num } = useI18n();
   const won = view.tricks[teamOf(seat, view.config.players)] ?? 0;
   // When this seat's side takes a trick, the counter pops and a "+1" floats up.
@@ -957,6 +986,7 @@ function SeatBadge({ seat, view, name }: { seat: number; view: PlayerView; name:
   return (
     <div className="flex flex-col items-center text-xs min-w-14">
       <div
+        data-seat-avatar={seat}
         className={`avatar w-11 h-11 text-base ${isTurn ? "turn turn-ring" : ""}`}
         style={{ borderColor: seatColor(seat), borderWidth: 3 }}
       >
@@ -964,6 +994,39 @@ function SeatBadge({ seat, view, name }: { seat: number; view: PlayerView; name:
         {isHakem && (
           <span className="absolute -top-2 -right-2" title={t.hakem}>
             <Star8 size={18} />
+          </span>
+        )}
+        {!bubble && typing && (
+          <span
+            className={`speech pop absolute top-full mt-2 z-30 rounded-2xl px-3 py-2 bg-parchment text-ink shadow-[0_4px_14px_rgb(0_0_0/0.45)] typing-dots ${
+              bubbleAlign === "left"
+                ? "left-0 speech-left"
+                : bubbleAlign === "right"
+                  ? "right-0 speech-right"
+                  : "left-1/2 -translate-x-1/2"
+            }`}
+            aria-label={t.typing}
+          >
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        {bubble && (
+          <span
+            key={bubble}
+            dir="auto"
+            className={`speech pop absolute top-full mt-2 z-30 w-max max-w-[11rem] rounded-2xl px-3 py-1.5 bg-parchment text-ink font-bold leading-snug ${
+              isEmojiOnly(bubble) ? "text-2xl !py-0.5" : "text-xs"
+            } shadow-[0_4px_14px_rgb(0_0_0/0.45)] whitespace-normal break-words text-start ${
+              bubbleAlign === "left"
+                ? "left-0 speech-left"
+                : bubbleAlign === "right"
+                  ? "right-0 speech-right"
+                  : "left-1/2 -translate-x-1/2"
+            }`}
+          >
+            {bubble}
           </span>
         )}
       </div>
@@ -996,6 +1059,8 @@ function Opponent({
   className,
   name,
   from,
+  bubble,
+  typing,
 }: {
   seat: number;
   view: PlayerView;
@@ -1003,8 +1068,12 @@ function Opponent({
   name: string;
   /** Where dealt cards fly in from, relative to this seat (px). */
   from: { x: number; y: number };
+  bubble?: string;
+  typing?: boolean;
 }) {
   const count = Math.min(view.handCounts[seat] ?? 0, 17);
+  // Keep the speech bubble on screen: seats at an edge grow it towards the middle.
+  const bubbleAlign = /\bright-\d/.test(className) ? "right" : /\bleft-\d(?!\/)/.test(className) ? "left" : "center";
   // Card backs are keyed by index, so each newly added one plays its deal animation once on
   // mount. `batchStart` staggers only the cards of the current batch.
   const [seenCount, setSeenCount] = useState(0);
@@ -1014,8 +1083,8 @@ function Opponent({
     if (count > seenCount) setBatchStart(seenCount);
   }
   return (
-    <div className={`absolute ${className} flex flex-col items-center gap-1`}>
-      <SeatBadge seat={seat} view={view} name={name} />
+    <div className={`absolute ${className} flex flex-col items-center gap-1 ${bubble || typing ? "z-30" : ""}`}>
+      <SeatBadge seat={seat} view={view} name={name} bubble={bubble} typing={typing} bubbleAlign={bubbleAlign} />
       <div className="flex" dir="ltr">
         {Array.from({ length: count }, (_, i) => (
           <Card

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { PlayerView } from "@/game/engine";
 import { useI18n } from "@/i18n/context";
@@ -8,7 +8,8 @@ import { getSocket } from "@/lib/socket";
 import { LAST_ROOM_KEY, getPlayerId, saveString } from "@/lib/storage";
 import { useStoredString } from "@/lib/useStored";
 import { type ChatMessage, type RoomError, type RoomInfo, chatEnabled } from "@/server/protocol";
-import { Chat } from "./Chat";
+import { Chat, type OutgoingMessage } from "./Chat";
+import { Floaters, floatEmoji } from "./Floaters";
 import { LinkIcon } from "./Icons";
 import { Table } from "./Table";
 
@@ -25,7 +26,59 @@ export function OnlineGame({ code }: { code: string }) {
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pickedSeat, setPickedSeat] = useState<number | null>(null);
+  const [bubbles, setBubbles] = useState<Record<number, { id: number; text: string }>>({});
+  /**
+   * Chat messages not yet confirmed by the server (sent offline, or waiting for the ack). They
+   * are sent in order once the socket is back in the room.
+   */
+  const [outbox, setOutbox] = useState<OutgoingMessage[]>([]);
+  const outboxRef = useRef<OutgoingMessage[]>([]);
+  const inRoomRef = useRef(false);
+  const flushingRef = useRef(false);
+  /** Seats currently typing in the chat (each entry expires on its own if "stopped" never arrives). */
+  const [typingSeats, setTypingSeats] = useState<number[]>([]);
+  const mySeatRef = useRef<number | null>(null);
   const [chatSeen, setChatSeen] = useState({ read: 0, toasted: 0 });
+  useEffect(() => {
+    mySeatRef.current = room?.mySeat ?? null;
+  }, [room]);
+
+  const updateOutbox = useCallback((fn: (list: OutgoingMessage[]) => OutgoingMessage[]) => {
+    outboxRef.current = fn(outboxRef.current);
+    setOutbox(outboxRef.current);
+  }, []);
+  /** Send waiting messages one by one; stop on a dropped connection and pick up after rejoining. */
+  const flushOutbox = useCallback(async () => {
+    if (flushingRef.current) return;
+    flushingRef.current = true;
+    try {
+      for (;;) {
+        const next = outboxRef.current.find((m) => m.status === "pending");
+        if (!next || !inRoomRef.current) break;
+        const res = await getSocket()
+          .timeout(8000)
+          .emitWithAck("chat:send", { text: next.text, clientId: next.clientId })
+          .catch(() => null); // no answer in time: keep it queued for the next connection
+        if (!res) break;
+        if (res.ok) updateOutbox((list) => list.filter((m) => m.clientId !== next.clientId));
+        else if (res.error === "notInRoom") break;
+        else updateOutbox((list) => list.map((m) => (m.clientId === next.clientId ? { ...m, status: "failed" } : m)));
+        // Space queued messages out so a backlog doesn't trip the flood guard.
+        await new Promise((r) => setTimeout(r, 650));
+      }
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [updateOutbox]);
+  const sendChat = (text: string) => {
+    const clientId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+    updateOutbox((list) => [...list, { clientId, text, at: Date.now(), status: "pending" }]);
+    void flushOutbox();
+  };
+  const retryChat = (clientId: string) => {
+    updateOutbox((list) => list.map((m) => (m.clientId === clientId ? { ...m, status: "pending" } : m)));
+    void flushOutbox();
+  };
 
   const name = storedName.trim();
   const ready = name.length > 0;
@@ -41,13 +94,18 @@ export function OnlineGame({ code }: { code: string }) {
         if (res.ok) {
           setRoom(res.room);
           saveString(LAST_ROOM_KEY, res.room.code);
+          inRoomRef.current = true;
+          void flushOutbox();
         } else {
           setError(res.error);
           if (res.error === "roomNotFound") saveString(LAST_ROOM_KEY, "");
         }
       });
     };
-    const onDisconnect = () => setConnected(false);
+    const onDisconnect = () => {
+      inRoomRef.current = false;
+      setConnected(false);
+    };
     const onRoom = (r: RoomInfo) => {
       setRoom(r);
       if (!r.started) setView(null); // back in the lobby: drop the finished game's view
@@ -59,12 +117,46 @@ export function OnlineGame({ code }: { code: string }) {
     };
     const onHistory = (m: ChatMessage[]) => {
       setMessages(m);
+      // Anything already in the room (sent just before the connection dropped) leaves the outbox.
+      const stored = new Set(m.map((x) => x.clientId).filter(Boolean));
+      updateOutbox((list) => list.filter((o) => !stored.has(o.clientId)));
       // History arriving on (re)join counts as already seen.
       const last = m.length ? m[m.length - 1].id : 0;
       setChatSeen((s) => ({ read: Math.max(s.read, last), toasted: Math.max(s.toasted, last) }));
     };
-    const onMessage = (m: ChatMessage) =>
+    const typingTimers = new Map<number, ReturnType<typeof setTimeout>>();
+    const setTyping = (seat: number, typing: boolean) => {
+      clearTimeout(typingTimers.get(seat));
+      typingTimers.delete(seat);
+      setTypingSeats((list) => (typing ? (list.includes(seat) ? list : [...list, seat]) : list.filter((x) => x !== seat)));
+      if (typing) typingTimers.set(seat, setTimeout(() => setTyping(seat, false), 6000));
+    };
+    const onTyping = ({ seat, typing }: { seat: number; typing: boolean }) => setTyping(seat, typing);
+    // Someone tapped an emote: it rises from their avatar (or the top of the table if it's hidden).
+    const onEmote = ({ seat, emoji }: { seat: number; emoji: string }) => {
+      const avatar = document.querySelector(`[data-seat-avatar="${seat}"]`);
+      floatEmoji(emoji, avatar ?? new DOMRect(window.innerWidth / 2 - 20, 90, 40, 40), 2);
+    };
+    const onReactions = ({ id, reactions }: { id: number; reactions: Record<string, number[]> }) =>
+      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, reactions } : m)));
+    const onMessage = (m: ChatMessage) => {
+      setTyping(m.seat, false);
+      if (m.clientId) updateOutbox((list) => list.filter((o) => o.clientId !== m.clientId));
       setMessages((prev) => (prev.some((p) => p.id === m.id) ? prev : [...prev, m].slice(-100)));
+      // Plato-style: the sender's latest message pops up next to their avatar for a few seconds.
+      if (m.seat === mySeatRef.current) return;
+      setBubbles((b) => ({ ...b, [m.seat]: { id: m.id, text: m.text } }));
+      setTimeout(
+        () =>
+          setBubbles((b) => {
+            if (b[m.seat]?.id !== m.id) return b;
+            const next = { ...b };
+            delete next[m.seat];
+            return next;
+          }),
+        4500,
+      );
+    };
 
     socket.on("connect", join);
     socket.on("disconnect", onDisconnect);
@@ -73,6 +165,9 @@ export function OnlineGame({ code }: { code: string }) {
     socket.on("room:error", onError);
     socket.on("chat:history", onHistory);
     socket.on("chat:message", onMessage);
+    socket.on("chat:typing", onTyping);
+    socket.on("table:emote", onEmote);
+    socket.on("chat:reactions", onReactions);
     if (socket.connected) join();
 
     return () => {
@@ -83,8 +178,12 @@ export function OnlineGame({ code }: { code: string }) {
       socket.off("room:error", onError);
       socket.off("chat:history", onHistory);
       socket.off("chat:message", onMessage);
+      socket.off("chat:typing", onTyping);
+      socket.off("table:emote", onEmote);
+      socket.off("chat:reactions", onReactions);
+      typingTimers.forEach((t) => clearTimeout(t));
     };
-  }, [code, name, ready]);
+  }, [code, name, ready, flushOutbox, updateOutbox]);
 
   const leave = () => {
     getSocket().emit("room:leave");
@@ -183,16 +282,22 @@ export function OnlineGame({ code }: { code: string }) {
     copy("link");
   };
 
-  const chat = chatEnabled(room.config) ? (
-    <Chat
-      messages={messages}
-      mySeat={room.mySeat}
-      seen={chatSeen}
-      onSeen={setChatSeen}
-      disabled={!connected}
-      onSend={(text) => getSocket().emit("chat:send", { text })}
-    />
-  ) : null;
+  const chatOn = chatEnabled(room.config);
+  const chatProps = {
+    messages,
+    mySeat: room.mySeat,
+    seen: chatSeen,
+    onSeen: setChatSeen,
+    offline: !connected,
+    outbox,
+    onRetry: retryChat,
+    onSend: sendChat,
+    people: room.seats.filter((s) => s.name && !s.isBot).length,
+    typingNames: typingSeats.filter((s) => s !== room.mySeat).map((s) => room.seats[s]?.name ?? "?"),
+    onTyping: (typing: boolean) => getSocket().emit("chat:typing", { typing }),
+    onReact: (id: number, emoji: string) => getSocket().emit("chat:react", { id, emoji }),
+  };
+  const textBubbles = Object.fromEntries(Object.entries(bubbles).map(([seat, b]) => [seat, b.text]));
 
   if (room.started && view) {
     const socket = getSocket();
@@ -211,13 +316,28 @@ export function OnlineGame({ code }: { code: string }) {
         banner={connected ? (copied === "link" ? t.linkCopied : null) : t.disconnected}
         leaveHint={t.leaveConfirmOnline}
         headerExtra={
-          <>
-            {chat}
-            <button className="btn btn-ghost !py-1.5 !px-2 text-xs" onClick={shareLink} aria-label={t.shareLink}>
-              <LinkIcon size={18} className="text-gold-light" />
-            </button>
-          </>
+          <button type="button" className="icon-btn" onClick={shareLink} aria-label={t.shareLink} title={t.shareLink}>
+            <LinkIcon size={19} />
+          </button>
         }
+        footerExtra={
+          chatOn ? (
+            <>
+              <Floaters />
+              <Chat
+                {...chatProps}
+                variant="bar"
+                toast={false}
+                onEmote={(emoji, from) => {
+                  floatEmoji(emoji, from, 3);
+                  getSocket().emit("table:emote", { emoji });
+                }}
+              />
+            </>
+          ) : null
+        }
+        bubbles={chatOn ? textBubbles : undefined}
+        typing={chatOn ? typingSeats : undefined}
       />
     );
   }
@@ -287,7 +407,6 @@ export function OnlineGame({ code }: { code: string }) {
         <div className="flex items-center justify-between gap-2">
           <h1 className="text-xl font-bold">{t.room}</h1>
           <div className="flex items-center gap-2">
-            {chat}
             <button className="btn btn-ghost !py-1 font-mono tracking-[0.3em] text-lg" dir="ltr" onClick={() => copy("code")}>
               {room.code}
               <span className="text-xs tracking-normal text-muted">{copied === "code" ? t.copied : t.copyCode}</span>
@@ -344,6 +463,7 @@ export function OnlineGame({ code }: { code: string }) {
           </p>
         )}
         {!connected && <p className="text-sm text-red-300 text-center">{t.disconnected}</p>}
+        {chatOn && <Chat {...chatProps} variant="bar" />}
         <button className="btn btn-ghost" onClick={leave}>
           {t.leave}
         </button>
