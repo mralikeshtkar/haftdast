@@ -832,24 +832,3 @@ body {
     transform: scale(1.18);
   }
 }
-
-/* Big laugh: small emoji explode out of the centre — fast, then slowing — with a little spin and fall. */
-.floater-burst {
-  animation-name: float-burst;
-  animation-timing-function: cubic-bezier(0.12, 0.85, 0.3, 1);
-}
-@keyframes float-burst {
-  0% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(0.2) rotate(0deg);
-  }
-  55% {
-    opacity: 1;
-    transform: translate(calc(-50% + var(--bx)), calc(-50% + var(--by))) scale(1) rotate(calc(var(--spin) * 0.7));
-  }
-  100% {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--bx) * 1.12), calc(-50% + var(--by) * 1.12 + 18px)) scale(0.85)
-      rotate(var(--spin));
-  }
-}
